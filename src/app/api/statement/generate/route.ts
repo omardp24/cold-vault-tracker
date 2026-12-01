@@ -1,3 +1,4 @@
+import { applyStatementSnapshots } from "@/lib/statementSnapshots";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { readDb } from "@/lib/db";
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
       ? {}
       : Object.fromEntries(breakdown.perWallet.map((p) => [p.walletId, p.usd]));
 
-    const data = buildStatementData({
+    const statement = buildStatementData({
       wallets: db.wallets, aliados: db.aliados, classifications: db.classifications, movements,
       priceLookup: breakdown.priceLookup, holdings: breakdown.holdings, total: breakdown.total,
       incompleteWallets: db.wallets.filter((w) => breakdown.failedWalletIds.includes(w.id)).map((w) => w.label),
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
       includeEmptyWallets: !aliado,
     });
 
+    const data = aliado ? statement : await applyStatementSnapshots(statement);
     const buffer = format === "pdf" ? await generateStatementPdf(data) : await generateStatementExcel(data);
     const tag = `${desde}_${hasta}${aliado ? `_${aliado.name.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}` : ""}`;
     return new NextResponse(new Uint8Array(buffer), {

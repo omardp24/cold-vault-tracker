@@ -1,3 +1,4 @@
+import { applyStatementSnapshots } from "./statementSnapshots";
 import { historyFetchers } from "./chains";
 import type { HistoryPage } from "./chains/types";
 import type { Movement } from "@/components/coldvault/shared";
@@ -84,7 +85,7 @@ export async function sendMonthlyReports(): Promise<void> {
     breakdown.perWallet.map((p) => [p.walletId, p.usd])
   );
 
-  const statementData = buildStatementData({
+  const statementData = await applyStatementSnapshots(buildStatementData({
     wallets: db.wallets,
     aliados: db.aliados,
     classifications: db.classifications,
@@ -97,7 +98,7 @@ export async function sendMonthlyReports(): Promise<void> {
     dateFrom: fromDay,
     dateTo: toDay,
     walletBalances,
-  });
+  }));
 
   // earlierData solo alimenta el análisis en texto (buildAnalysis → monthFacts), que no usa el
   // saldo por wallet — walletBalances no aplicaría de todos modos a un mes ya cerrado en el pasado.
@@ -145,7 +146,7 @@ async function buildAnalysis(cur: StatementInput, prev: StatementInput, curLabel
   const c: MonthFacts = monthFacts(cur), p: MonthFacts = monthFacts(prev);
   const facts = {
     mes: curLabel, mes_anterior: prevLabel, este_mes: c, mes_anterior_cifras: p,
-    portafolio_total_usd_hoy: Math.round(cur.totalPortfolioValue),
+    saldo_cierre_usd: cur.totalPortfolioValue,
     wallets_incompletas: cur.incompleteWallets || [],
     nota: "Los montos en USD usan el precio actual del activo, no el del día de cada operación.",
   };

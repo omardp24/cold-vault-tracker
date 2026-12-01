@@ -198,10 +198,10 @@ export function buildStatementData(input: StatementAggregationInput): StatementI
     const openingUsd = closingUsd !== null ? closingUsd - inUsd + outUsd - otherNetUsd : null;
 
     walletRows.push({
-      label: w.label, chainLabel: CHAIN_LABEL[w.chain], aliadoCount: groups.length, movCount: entry.movs.length,
+      walletId: w.id, label: w.label, chainLabel: CHAIN_LABEL[w.chain], aliadoCount: groups.length, movCount: entry.movs.length,
       inUsd, outUsd, netUsd: inUsd - outUsd, otherNetUsd, openingUsd, closingUsd,
     });
-    walletBlocks.push({ label: w.label, chainLabel: CHAIN_LABEL[w.chain], address: w.address, inUsd, outUsd, netUsd: inUsd - outUsd, openingUsd, closingUsd, groups, note });
+    walletBlocks.push({ walletId: w.id, label: w.label, chainLabel: CHAIN_LABEL[w.chain], address: w.address, inUsd, outUsd, netUsd: inUsd - outUsd, openingUsd, closingUsd, groups, note });
   });
 
   // Transferencias internas: la misma tx aparece dos veces (una vez por wallet involucrada,
@@ -253,6 +253,7 @@ export function buildStatementData(input: StatementAggregationInput): StatementI
     incompleteWallets,
     flowSummary,
     totalPortfolioValue: total,
+    balancePriceLookup: priceLookup,
     walletCount: shownWallets.length,
     holdings: holdings.map((h) => ({ symbol: h.symbol, amount: h.amount, price: h.price, value: h.value })),
     movements: movements.map((m) => ({

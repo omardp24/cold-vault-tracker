@@ -16,6 +16,7 @@ import PortfolioView from "./coldvault/PortfolioView";
 import { HistoryRange, PortfolioHistoryPoint } from "./coldvault/EvolutionChart";
 import MovementsView from "./coldvault/MovementsView";
 import { buildStatementData, findSwaps } from "@/lib/statementAggregation";
+import { veDayRange } from "@/lib/veDates";
 import { assessSuspicion, buildKnownIndex } from "@/lib/suspicious";
 
 // Promesa que se resuelve cuando el usuario responde el modal — deja usar los diálogos de
@@ -567,8 +568,8 @@ export default function ColdVault() {
   };
   const passesDateFilter = (m: Movement) => {
     if (!m.date) return true;
-    if (dateFrom && m.date < new Date(dateFrom).getTime()) return false;
-    if (dateTo && m.date > new Date(dateTo).getTime() + 86400000 - 1) return false;
+    if (dateFrom && m.date < veDayRange(dateFrom, dateFrom).from.getTime()) return false;
+    if (dateTo && m.date > veDayRange(dateTo, dateTo).to.getTime()) return false;
     return true;
   };
   const passesWalletFilter = (m: any) => walletFilter.length === 0 || walletFilter.includes(m.walletId);

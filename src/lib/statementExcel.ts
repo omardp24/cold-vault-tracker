@@ -1,3 +1,4 @@
+import { statementBalanceSummary } from "./statementBalanceSummary";
 import ExcelJS from "exceljs";
 import type { StatementInput } from "./statementPdf";
 import { caracasCalendarDate, fmtDateTime } from "./format";
@@ -27,7 +28,7 @@ export async function generateStatementExcel(input: StatementInput): Promise<Buf
 
   // --- Portada / resumen ---
   const summary = wb.addWorksheet("Resumen");
-  summary.columns = [{ width: 28 }, { width: 28 }];
+  summary.columns = [{ width: 34 }, { width: 64 }];
   summary.mergeCells("A1:B1");
   const title = summary.getCell("A1");
   title.value = "COLD VAULT · Estado de Cuenta";
@@ -42,10 +43,24 @@ export async function generateStatementExcel(input: StatementInput): Promise<Buf
   if (input.dateFrom || input.dateTo) summary.addRow(["Período", `${input.dateFrom || "inicio"} — ${input.dateTo || "hoy"}`]);
   summary.addRow([]);
 
-  const valueRow = summary.addRow(["Valor total del portafolio", input.totalPortfolioValue]);
-  valueRow.getCell(1).font = { bold: true, size: 11 };
-  valueRow.getCell(2).font = { bold: true, size: 14, color: { argb: NAVY } };
-  valueRow.getCell(2).numFmt = '"$"#,##0.00';
+  if (input.snapshotDays?.closing) {
+    const opening = statementBalanceSummary(input, "opening");
+    const closing = statementBalanceSummary(input, "closing");
+    for (const [label, balance] of [
+      ["Saldo de apertura del período", opening],
+      ["Saldo de cierre del período", closing],
+    ] as const) {
+      const row = summary.addRow([label, balance.usd ?? "Sin dato histórico"]);
+      row.getCell(1).font = { bold: true };
+      row.getCell(2).numFmt = '"$"#,##0.00';
+      summary.addRow(["", balance.coverage]);
+    }
+  } else {
+    const valueRow = summary.addRow(["Valor total del portafolio", input.totalPortfolioValue]);
+    valueRow.getCell(1).font = { bold: true, size: 11 };
+    valueRow.getCell(2).font = { bold: true, size: 14, color: { argb: NAVY } };
+    valueRow.getCell(2).numFmt = '"$"#,##0.00';
+  }
 
   if (input.incompleteWallets && input.incompleteWallets.length > 0) {
     const warn = summary.addRow(["⚠ TOTAL INCOMPLETO", `No se pudo leer el saldo de: ${input.incompleteWallets.join(", ")}`]);
@@ -71,19 +86,37 @@ export async function generateStatementExcel(input: StatementInput): Promise<Buf
     summary.addRow([]);
   }
 
+  if (input.snapshotDays?.opening) summary.addRow(["Lectura de apertura (Caracas)", input.snapshotDays.opening]);
+  if (input.snapshotDays?.closing) summary.addRow(["Lectura de cierre (Caracas)", input.snapshotDays.closing]);
+
+  if (input.walletRows.length) {
+    const wallets = wb.addWorksheet("Saldos por wallet");
+    wallets.columns = [{ width: 32 }, { width: 14 }, { width: 22 }, { width: 22 }, { width: 19 }, { width: 19 }, { width: 95 }];
+    headerRow(wallets, ["Wallet", "Red", "Saldo inicial", input.snapshotDays?.closing ? "Saldo de cierre" : "Saldo actual", "Lectura de apertura", "Lectura de cierre", "Observación"]);
+    const notes = new Map(input.walletBlocks.map((block) => [block.walletId, block.note]));
+    for (const w of input.walletRows) {
+      const row = wallets.addRow([w.label, w.chainLabel, w.openingUsd ?? "Sin dato", w.closingUsd ?? "Sin dato", w.openingEstimated ? "Estimado" : w.openingSourceDay ?? "", w.closingEstimated ? "Estimado" : w.closingSourceDay ?? "", notes.get(w.walletId) ?? ""]);
+      row.getCell(3).numFmt = '"$"#,##0.00';
+      row.getCell(4).numFmt = '"$"#,##0.00';
+    }
+  }
+
   // --- Tenencias ---
-  const holdings = wb.addWorksheet("Tenencias");
-  holdings.columns = [{ width: 12 }, { width: 18 }, { width: 16 }, { width: 18 }, { width: 12 }];
-  headerRow(holdings, ["Activo", "Cantidad", "Precio", "Valor", "% del total"]);
-  input.holdings.forEach((h) => {
-    const pct = input.totalPortfolioValue > 0 && h.value ? h.value / input.totalPortfolioValue : null;
-    const row = holdings.addRow([h.symbol, h.amount, h.price, h.value, pct]);
-    row.getCell(2).numFmt = "#,##0.000000";
-    row.getCell(3).numFmt = '"$"#,##0.00';
-    row.getCell(4).numFmt = '"$"#,##0.00';
-    row.getCell(4).font = { bold: true };
-    row.getCell(5).numFmt = "0.0%";
-  });
+  if (!input.snapshotDays?.closing) {
+    const holdings = wb.addWorksheet("Tenencias");
+    holdings.columns = [{ width: 12 }, { width: 18 }, { width: 16 }, { width: 18 }, { width: 12 }];
+    headerRow(holdings, ["Activo", "Cantidad", "Precio", "Valor", "% del total"]);
+    input.holdings.forEach((h) => {
+      const pct = input.totalPortfolioValue !== null && input.totalPortfolioValue > 0 && h.value ? h.value / input.totalPortfolioValue : null;
+      const row = holdings.addRow([h.symbol, h.amount, h.price, h.value, pct]);
+      row.getCell(2).numFmt = "#,##0.000000";
+      row.getCell(3).numFmt = '"$"#,##0.00';
+      row.getCell(4).numFmt = '"$"#,##0.00';
+      row.getCell(4).font = { bold: true };
+      row.getCell(5).numFmt = "0.0%";
+    });
+
+  }
 
   // --- Movimientos ---
   const movs = wb.addWorksheet("Movimientos");

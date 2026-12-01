@@ -1,3 +1,4 @@
+import { statementBalanceSummary } from "./statementBalanceSummary";
 import path from "path";
 import React from "react";
 import { Document, Page, View, Text, StyleSheet, Font, renderToBuffer } from "@react-pdf/renderer";
@@ -106,13 +107,13 @@ export interface StatementMovement {
   asset: string; amount: number; counterparty: string | null; aliado: string; concepto: string;
 }
 export interface StatementAliadoRow { name: string; assets: string; usdApprox: number }
-export interface StatementWalletRow { label: string; chainLabel: string; aliadoCount: number; movCount: number; inUsd: number; outUsd: number; netUsd: number; otherNetUsd?: number; openingUsd: number | null; closingUsd: number | null }
+export interface StatementWalletRow { walletId?: string; openingEstimated?: boolean; closingEstimated?: boolean; openingSourceDay?: string; closingSourceDay?: string; label: string; chainLabel: string; aliadoCount: number; movCount: number; inUsd: number; outUsd: number; netUsd: number; otherNetUsd?: number; openingUsd: number | null; closingUsd: number | null }
 export interface StatementDetailMovement {
   date: number | null; direction: "in" | "out"; amount: number; asset: string;
   counterparty: string | null; txid: string; concepto: string; usd: number | null;
 }
 export interface StatementAliadoGroup { name: string; movs: StatementDetailMovement[]; inUsd: number; outUsd: number; netUsd: number; assetsNetLabel: string }
-export interface StatementWalletBlock { label: string; chainLabel: string; address: string; inUsd: number; outUsd: number; netUsd: number; openingUsd: number | null; closingUsd: number | null; groups: StatementAliadoGroup[]; note?: string }
+export interface StatementWalletBlock { walletId?: string; label: string; chainLabel: string; address: string; inUsd: number; outUsd: number; netUsd: number; openingUsd: number | null; closingUsd: number | null; groups: StatementAliadoGroup[]; note?: string }
 export interface StatementFeeRow { date: number | null; walletLabel: string; amount: number; asset: string; usd: number | null; txid: string }
 export interface StatementInternalRow { date: number | null; fromWallet: string; toWallet: string; amount: number; asset: string; txid: string }
 export interface StatementSwapRow { date: number | null; fromWallet: string; outAmount: number; outAsset: string; toWallet: string; inAmount: number; inAsset: string; usd: number | null; txOut: string; txIn: string }
@@ -125,7 +126,9 @@ export interface StatementInput {
   dateTo?: string;
   incompleteWallets?: string[];
   flowSummary?: { inUsd: number; outUsd: number; feeUsd: number };
-  totalPortfolioValue: number;
+  totalPortfolioValue: number | null;
+  balancePriceLookup?: Record<string, number | null>;
+  snapshotDays?: { opening?: string; closing?: string };
   walletCount: number;
   holdings: StatementHolding[];
   movements: StatementMovement[];
@@ -166,7 +169,7 @@ export function StatementDocument({ input }: { input: StatementInput }) {
   const { big: periodBig, range: periodRange } = periodLabels(input.dateFrom, input.dateTo);
   const periodShort = input.dateFrom || input.dateTo ? periodRange : "Historial completo";
   const total = input.totalPortfolioValue;
-  const holdings = input.holdings.map((h, i) => ({ ...h, color: HOLDING_COLORS[i % HOLDING_COLORS.length], pct: total > 0 && h.value ? (h.value / total) * 100 : 0 }));
+  const holdings = input.holdings.map((h, i) => ({ ...h, color: HOLDING_COLORS[i % HOLDING_COLORS.length], pct: total !== null && total > 0 && h.value ? (h.value / total) * 100 : 0 }));
 
   return (
     <Document>
@@ -194,19 +197,35 @@ export function StatementDocument({ input }: { input: StatementInput }) {
           </View>
         </View>
 
+        {input.snapshotDays?.closing ? (
+          <View style={styles.heroBox}>
+            {(["opening", "closing"] as const).map((side) => {
+              const balance = statementBalanceSummary(input, side);
+              return (
+                <View key={side} style={{ flex: 1 }}>
+                  <Text style={styles.heroLabel}>{side === "opening" ? "Saldo de apertura del período" : "Saldo de cierre del período"}</Text>
+                  <Text style={styles.heroValue}>{balance.usd === null ? "Sin dato histórico" : fmtUSD(balance.usd)}</Text>
+                  <Text style={[styles.heroCaption, { textAlign: "left" }]}>{balance.coverage}</Text>
+                </View>
+              );
+            })}
+          </View>
+        ) : (
         <View style={styles.heroBox}>
           <View>
             <Text style={styles.heroLabel}>Valor total del portafolio</Text>
-            <Text style={styles.heroValue}>{fmtUSD(total)}</Text>
+            <Text style={styles.heroValue}>{total === null ? "Sin dato histórico" : fmtUSD(total)}</Text>
           </View>
-          <Text style={styles.heroCaption}>Valorado a precio de mercado{"\n"}al momento de generar este documento</Text>
+          <Text style={styles.heroCaption}>Valorado a precio de mercado al generar este documento</Text>
         </View>
+
+        )}
 
         {input.incompleteWallets && input.incompleteWallets.length > 0 && (
           <View style={{ backgroundColor: RED_TINT, borderWidth: 1, borderColor: RED, padding: 8, marginTop: 6 }}>
             <Text style={{ fontSize: 8.5, color: RED, fontWeight: 700 }}>ADVERTENCIA: total incompleto</Text>
             <Text style={{ fontSize: 8, color: INK, marginTop: 2 }}>
-              No se pudo leer el saldo de: {input.incompleteWallets.join(", ")}. El monto anterior NO incluye esas wallets.
+              No se pudo leer el saldo de: {input.incompleteWallets.join(", ")}. {input.snapshotDays?.closing ? "Falta el registro de cierre de ese día." : "El monto anterior excluye esas wallets."}
             </Text>
           </View>
         )}
@@ -233,6 +252,7 @@ export function StatementDocument({ input }: { input: StatementInput }) {
           </Text>
         )}
 
+        {!input.snapshotDays?.closing && <>
         {/* ---- Tenencias ---- */}
         <Text style={styles.h2}>Tenencias</Text>
         {holdings.length > 0 && (
@@ -277,6 +297,8 @@ export function StatementDocument({ input }: { input: StatementInput }) {
           </View>
         </View>
 
+        </>}
+
         {/* ---- Resumen por wallet ---- */}
         {input.walletRows.length > 0 && (
           <>
@@ -289,8 +311,8 @@ export function StatementDocument({ input }: { input: StatementInput }) {
                 <Text style={[styles.th, { width: "13%", textAlign: "right" }]}>Entradas</Text>
                 <Text style={[styles.th, { width: "13%", textAlign: "right" }]}>Salidas</Text>
                 <Text style={[styles.th, { width: "13%", textAlign: "right" }]}>Internas / swaps</Text>
-                <Text style={[styles.th, { width: "13.5%", textAlign: "right" }]}>Saldo anterior</Text>
-                <Text style={[styles.th, { width: "13.5%", textAlign: "right" }]}>Saldo actual</Text>
+                <Text style={[styles.th, { width: "13.5%", textAlign: "right" }]}>Saldo inicial</Text>
+                <Text style={[styles.th, { width: "13.5%", textAlign: "right" }]}>{input.snapshotDays?.closing ? "Saldo de cierre" : "Saldo actual"}</Text>
               </View>
               {input.walletRows.map((w, i) => (
                 <View style={styles.tr} key={i} wrap={false}>
@@ -300,13 +322,15 @@ export function StatementDocument({ input }: { input: StatementInput }) {
                   <Text style={[styles.tdMono, { width: "13%", textAlign: "right", color: GREEN }]}>{fmtUSD(w.inUsd)}</Text>
                   <Text style={[styles.tdMono, { width: "13%", textAlign: "right", color: RED }]}>{fmtUSD(w.outUsd)}</Text>
                   <Text style={[styles.tdMono, { width: "13%", textAlign: "right", color: DIM }]}>{w.otherNetUsd ? `${w.otherNetUsd > 0 ? "+" : "−"}${fmtUSD(Math.abs(w.otherNetUsd))}` : "—"}</Text>
-                  <Text style={[styles.tdMono, { width: "13.5%", textAlign: "right", color: DIM }]}>{w.openingUsd !== null ? fmtUSD(w.openingUsd) : "sin dato"}</Text>
-                  <Text style={[styles.tdMono, { width: "13.5%", textAlign: "right", fontWeight: 600, color: NAVY }]}>{w.closingUsd !== null ? fmtUSD(w.closingUsd) : fmtUSD(w.netUsd)}</Text>
+                  <Text style={[styles.tdMono, { width: "13.5%", textAlign: "right", color: DIM }]}>{w.openingUsd !== null ? fmtUSD(w.openingUsd) : "sin dato"}{w.openingEstimated ? " (est.)" : ""}{w.openingSourceDay && w.openingSourceDay !== input.snapshotDays?.opening ? `\n${w.openingSourceDay}` : ""}</Text>
+                  <Text style={[styles.tdMono, { width: "13.5%", textAlign: "right", fontWeight: 600, color: NAVY }]}>{w.closingUsd !== null ? fmtUSD(w.closingUsd) : input.snapshotDays ? "Sin dato" : fmtUSD(w.netUsd)}{w.closingEstimated ? " (est.)" : ""}{w.closingSourceDay && w.closingSourceDay !== input.snapshotDays?.closing ? `\n${w.closingSourceDay}` : ""}</Text>
                 </View>
               ))}
             </View>
             <Text style={{ fontSize: 7, color: DIM, marginTop: 4 }}>
-              Saldo anterior = saldo actual de la wallet menos el neto del período y lo que se movió entre tus wallets o se cambió de moneda (todo al precio de hoy) — es el saldo estimado al inicio del período, no un histórico de precios. Internas / swaps no son entradas ni salidas de la tesorería, pero sí cambian el saldo de cada wallet.
+              {input.snapshotDays
+                ? `Saldos históricos según lecturas guardadas en Caracas${input.snapshotDays.opening ? ` · apertura: ${input.snapshotDays.opening}` : ""}${input.snapshotDays.closing ? ` · cierre: ${input.snapshotDays.closing}` : ""}. Las lecturas anteriores se conservan si el historial consultado no muestra movimientos posteriores al registro y hasta el corte. Los saldos estimados se calculan deshaciendo transferencias a precios actuales. Pueden omitir comisiones u operaciones que no estén en el historial. Sin dato indica que faltó información.`
+                : "Saldo inicial estimado a partir del saldo actual y los movimientos incluidos en el período."}
             </Text>
           </>
         )}
@@ -335,9 +359,9 @@ export function StatementDocument({ input }: { input: StatementInput }) {
                   </View>
                   <View style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: 3 }}>
                     <Text style={{ fontFamily: MONO, fontSize: 7 }}>
-                      <Text style={{ color: "#8FA9B1" }}>Saldo anterior {w.openingUsd !== null ? fmtUSD(w.openingUsd) : "sin dato"}</Text>
+                      <Text style={{ color: "#8FA9B1" }}>Saldo inicial {w.openingUsd !== null ? fmtUSD(w.openingUsd) : "sin dato"}</Text>
                       <Text style={{ color: "#8FA9B1" }}> → </Text>
-                      <Text style={{ color: AMBER, fontWeight: 600 }}>Saldo actual {w.closingUsd !== null ? fmtUSD(w.closingUsd) : "sin dato"}</Text>
+                      <Text style={{ color: AMBER, fontWeight: 600 }}>{input.snapshotDays?.closing ? "Saldo de cierre" : "Saldo actual"} {w.closingUsd !== null ? fmtUSD(w.closingUsd) : "sin dato"}</Text>
                     </Text>
                   </View>
                 </View>
