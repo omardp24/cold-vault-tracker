@@ -50,12 +50,35 @@ async function canCarryBalance(wallet: Wallet, from: number, to: number): Promis
   return false;
 }
 
-async function balanceAtCutoff(wallet: Wallet, day: string) {
+async function balanceAtCutoff(wallet: Wallet, day: string, prices: Record<string, number | null>) {
   const snapshot = await loadSnapshot(wallet, day);
   if (!snapshot) return null;
   const sourceDay = veToday(snapshot.at);
-  if (sourceDay !== day && !await canCarryBalance(wallet, snapshot.at, veDayRange(day, day).to.getTime())) return null;
-  return { usd: snapshot.usd, date: sourceDay };
+  const cutoff = veDayRange(day, day).to.getTime();
+  if (sourceDay !== day) {
+    if (!await canCarryBalance(wallet, snapshot.at, cutoff)) return null;
+    return { usd: snapshot.usd, date: sourceDay, adjusted: false };
+  }
+
+  const history = await readHistory(wallet, snapshot.at);
+  if (!history) return null;
+  let delta = 0;
+  let adjusted = false;
+  for (const movement of history) {
+    if (!movement.verified || movement.amount <= 0 || movement.date === null ||
+        movement.date <= snapshot.at || movement.date > cutoff) continue;
+    // Usar el activo verificado y con precio, sin incluir tokens basura.
+    const price = prices[movement.asset] ?? (FIXED_STABLECOINS.has(movement.asset) ? 1 : null);
+    if (price === null) {
+      if (movement.asset in SYMBOL_COINGECKO) return null;
+      continue;
+    }
+    if (!Number.isFinite(price)) return null;
+    delta += (movement.direction === "in" ? 1 : -1) * movement.amount * price;
+    adjusted = true;
+  }
+  const usd = snapshot.usd + delta;
+  return Number.isFinite(usd) && usd >= 0 ? { usd, date: sourceDay, adjusted } : null;
 }
 
 /** Historial completo disponible o paginado hasta antes de la apertura. */
@@ -132,11 +155,12 @@ export async function applyStatementSnapshots(input: StatementInput): Promise<St
   const openingDay = dateFrom ? addDays(dateFrom, -1) : undefined;
   const closingDay = dateTo && dateTo < today ? dateTo : undefined;
   const wallets = new Map((await readDb()).wallets.map((wallet) => [wallet.id, wallet]));
+  const prices = input.balancePriceLookup ?? {};
   const rows: StatementInput["walletRows"] = [];
   for (const row of input.walletRows) {
     const wallet = row.walletId ? wallets.get(row.walletId) : undefined;
-    const opening = wallet && openingDay ? await balanceAtCutoff(wallet, openingDay) : null;
-    const closing = wallet && closingDay ? await balanceAtCutoff(wallet, closingDay) : null;
+    const opening = wallet && openingDay ? await balanceAtCutoff(wallet, openingDay, prices) : null;
+    const closing = wallet && closingDay ? await balanceAtCutoff(wallet, closingDay, prices) : null;
     let openingEstimate: number | null = null;
     let closingEstimate: number | null = null;
     if (wallet && closingDay && (!closing || (openingDay && !opening))) {
@@ -152,7 +176,7 @@ export async function applyStatementSnapshots(input: StatementInput): Promise<St
         if (!registered && !hasActivity && !activityInReport) continue;
         [openingEstimate, closingEstimate] = await estimateBalances(wallet, history, [
           opening ? undefined : openCut, closing ? undefined : closeCut,
-        ], input.balancePriceLookup ?? {});
+        ], prices);
       }
     }
     rows.push({
@@ -161,8 +185,8 @@ export async function applyStatementSnapshots(input: StatementInput): Promise<St
       closingUsd: closingDay ? closing?.usd ?? closingEstimate : row.closingUsd,
       openingSourceDay: opening?.date,
       closingSourceDay: closing?.date,
-      openingEstimated: openingEstimate !== null,
-      closingEstimated: closingEstimate !== null,
+      openingEstimated: opening?.adjusted || openingEstimate !== null,
+      closingEstimated: closing?.adjusted || closingEstimate !== null,
     });
   }
   const byWallet = new Map(rows.map((row) => [row.walletId, row]));
@@ -176,7 +200,7 @@ export async function applyStatementSnapshots(input: StatementInput): Promise<St
     walletCount: rows.length,
     walletBlocks: input.walletBlocks.filter((block) => byWallet.has(block.walletId)).map((block) => {
       const row = block.walletId ? byWallet.get(block.walletId) : undefined;
-      return { ...block, openingUsd: row?.openingUsd ?? null,
+      return { ...block, openingEstimated: row?.openingEstimated, closingEstimated: row?.closingEstimated, openingUsd: row?.openingUsd ?? null,
         closingUsd: closingDay ? row?.closingUsd ?? null : block.closingUsd };
     }),
     ...(closingDay ? {

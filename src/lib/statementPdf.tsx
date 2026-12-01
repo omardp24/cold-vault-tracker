@@ -113,7 +113,7 @@ export interface StatementDetailMovement {
   counterparty: string | null; txid: string; concepto: string; usd: number | null;
 }
 export interface StatementAliadoGroup { name: string; movs: StatementDetailMovement[]; inUsd: number; outUsd: number; netUsd: number; assetsNetLabel: string }
-export interface StatementWalletBlock { walletId?: string; label: string; chainLabel: string; address: string; inUsd: number; outUsd: number; netUsd: number; openingUsd: number | null; closingUsd: number | null; groups: StatementAliadoGroup[]; note?: string }
+export interface StatementWalletBlock { walletId?: string; openingEstimated?: boolean; closingEstimated?: boolean; label: string; chainLabel: string; address: string; inUsd: number; outUsd: number; netUsd: number; openingUsd: number | null; closingUsd: number | null; groups: StatementAliadoGroup[]; note?: string }
 export interface StatementFeeRow { date: number | null; walletLabel: string; amount: number; asset: string; usd: number | null; txid: string }
 export interface StatementInternalRow { date: number | null; fromWallet: string; toWallet: string; amount: number; asset: string; txid: string }
 export interface StatementSwapRow { date: number | null; fromWallet: string; outAmount: number; outAsset: string; toWallet: string; inAmount: number; inAsset: string; usd: number | null; txOut: string; txIn: string }
@@ -329,7 +329,7 @@ export function StatementDocument({ input }: { input: StatementInput }) {
             </View>
             <Text style={{ fontSize: 7, color: DIM, marginTop: 4 }}>
               {input.snapshotDays
-                ? `Saldos históricos según lecturas guardadas en Caracas${input.snapshotDays.opening ? ` · apertura: ${input.snapshotDays.opening}` : ""}${input.snapshotDays.closing ? ` · cierre: ${input.snapshotDays.closing}` : ""}. Las lecturas anteriores se conservan si el historial consultado no muestra movimientos posteriores al registro y hasta el corte. Los saldos estimados se calculan deshaciendo transferencias a precios actuales. Pueden omitir comisiones u operaciones que no estén en el historial. Sin dato indica que faltó información.`
+                ? `Saldos históricos según lecturas guardadas en Caracas${input.snapshotDays.opening ? ` · apertura: ${input.snapshotDays.opening}` : ""}${input.snapshotDays.closing ? ` · cierre: ${input.snapshotDays.closing}` : ""}. Las lecturas anteriores se conservan si el historial consultado no muestra movimientos posteriores al registro y hasta el corte. Los saldos estimados ajustan la lectura por transferencias hasta el corte o reconstruyen el saldo desde el valor actual. Las transferencias se valoran a precios actuales. Pueden omitir comisiones u operaciones que no estén en el historial. Sin dato indica que faltó información.`
                 : "Saldo inicial estimado a partir del saldo actual y los movimientos incluidos en el período."}
             </Text>
           </>
@@ -359,9 +359,9 @@ export function StatementDocument({ input }: { input: StatementInput }) {
                   </View>
                   <View style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: 3 }}>
                     <Text style={{ fontFamily: MONO, fontSize: 7 }}>
-                      <Text style={{ color: "#8FA9B1" }}>Saldo inicial {w.openingUsd !== null ? fmtUSD(w.openingUsd) : "sin dato"}</Text>
+                      <Text style={{ color: "#8FA9B1" }}>Saldo inicial {w.openingUsd !== null ? fmtUSD(w.openingUsd) : "sin dato"}{w.openingEstimated ? " (est.)" : ""}</Text>
                       <Text style={{ color: "#8FA9B1" }}> → </Text>
-                      <Text style={{ color: AMBER, fontWeight: 600 }}>{input.snapshotDays?.closing ? "Saldo de cierre" : "Saldo actual"} {w.closingUsd !== null ? fmtUSD(w.closingUsd) : "sin dato"}</Text>
+                      <Text style={{ color: AMBER, fontWeight: 600 }}>{input.snapshotDays?.closing ? "Saldo de cierre" : "Saldo actual"} {w.closingUsd !== null ? fmtUSD(w.closingUsd) : "sin dato"}{w.closingEstimated ? " (est.)" : ""}</Text>
                     </Text>
                   </View>
                 </View>
