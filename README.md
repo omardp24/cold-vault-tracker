@@ -55,6 +55,7 @@ Nada más cambia — la agregación de portafolio, precios, movimientos y aliado
 
 ## Limitaciones conocidas
 
+- **Ethereum**: solo se incluyen en saldos y estados de cuenta ETH nativo y los contratos oficiales de USDT, USDC, DAI, USDS, BUSD, TUSD y FDUSD en mainnet. Otros ERC-20 quedan como no verificados en Movimientos; para incorporar un activo legítimo adicional hay que registrar su contrato oficial en `src/lib/chains/eth.ts`.
 - **BTC**: no hay forma en la blockchain de saber "para quién es" una transacción — se toma la dirección de destino de mayor valor como contraparte, y se marca si hubo más de un destino externo.
 - **TRON**: el historial de movimientos solo cubre transferencias TRC-20 (USDT/USDC) por ahora. El historial de TRX nativo requiere decodificar direcciones en formato hexadecimal (librería `tronweb`), que no está incluida todavía.
 - Los valores en USD de movimientos históricos usan el **precio actual**, no el precio del día de la transacción (para eso haría falta un histórico por fecha vía CoinGecko, con límites de tasa más estrictos).

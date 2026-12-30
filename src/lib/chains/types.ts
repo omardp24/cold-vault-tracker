@@ -9,7 +9,7 @@ export interface Movement {
   counterparty: string | null;
   otherCount: number;
   explorer: string;
-  verified: boolean; // false = el token dice ser USDT/DAI/etc pero el contrato no coincide con el oficial (posible token falso)
+  verified: boolean; // false = contrato del token no reconocido como oficial (posible spam/imitación)
 }
 
 export interface BalanceResult {

@@ -55,6 +55,8 @@ export interface SuspicionInput {
  * contrapartes de tus salidas: una dirección a la que ya enviaste dinero no es "polvo" desconocido.
  */
 export function assessSuspicion(m: SuspicionInput, contacts: KnownIndex, seen: KnownIndex): Suspicion | null {
+  // La identidad del token depende del contrato, no de si conocemos a la contraparte.
+  if (!m.verified) return { kind: "polvo", label: "Token no verificado", reason: "El contrato del token no está en la lista de activos reconocidos; podría ser spam o una imitación de otra moneda." };
   if (!m.counterparty) return null;
   const cp = m.counterparty.toLowerCase();
 
@@ -73,7 +75,6 @@ export function assessSuspicion(m: SuspicionInput, contacts: KnownIndex, seen: K
   if (twins.length > 0 && (small || !m.verified || m.usd === null)) {
     return { kind: "fraude", label: "Posible fraude", similarTo: twins[0], reason: `Monto pequeño desde una dirección casi idéntica a otra con la que ya operas (${twins[0].slice(0, 6)}…${twins[0].slice(-4)}). Es el patrón típico de envenenamiento de direcciones: no la copies del historial.` };
   }
-  if (!m.verified) return { kind: "polvo", label: "Token falso", reason: "El token dice ser una moneda conocida pero su contrato no es el oficial: es spam o intento de estafa." };
   if (m.usd !== null && m.usd <= DUST_MAX_USD && !seen.known.has(cp)) {
     return { kind: "polvo", label: "Polvo", reason: `Entrada de solo ${m.usd.toFixed(2)} USD desde una dirección desconocida: transferencia de "polvo" (dust), normalmente para rastrear o envenenar tu historial.` };
   }

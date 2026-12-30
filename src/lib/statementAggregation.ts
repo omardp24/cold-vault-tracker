@@ -101,7 +101,10 @@ function detailRow(m: Movement, classifications: Record<string, Classification>,
 }
 
 export function buildStatementData(input: StatementAggregationInput): StatementInput {
-  const { wallets, aliados, classifications, movements, priceLookup, holdings, total, incompleteWallets, generatedBy, dateFrom, dateTo, walletBalances, walletIds, includeEmptyWallets = true } = input;
+  const { wallets, aliados, classifications, priceLookup, holdings, total, incompleteWallets, generatedBy, dateFrom, dateTo, walletBalances, walletIds, includeEmptyWallets = true } = input;
+  // Un token no verificado es auditable desde Movimientos, pero no es una partida contable.
+  // Excluirlo ANTES de agrupar y exportar impide que un monto falso salga incluso sin valor USD.
+  const movements = input.movements.filter((m) => m.verified);
   const shownWallets = walletIds && walletIds.length > 0 ? wallets.filter((w) => walletIds.includes(w.id)) : wallets;
 
   const flowSummary = { inUsd: 0, outUsd: 0, feeUsd: 0 };
